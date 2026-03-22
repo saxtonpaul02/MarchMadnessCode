@@ -218,6 +218,31 @@ vector<vector<string*>> possible_teams_per_game(vector<int> sim_games, vector<st
     return all_games;
 }
 
+vector<int> base_points(const vector<vector<string*>> &picks, const vector<string*> &results) {
+    int num_brackets = picks.size();
+    vector<int> base(num_brackets, 0);
+
+    for (int i = 0; i < 63; i++) {
+        if (*results[i] == "Undefined") continue;
+
+        int points;
+        if (i < 32) points = 10;
+        else if (i < 48) points = 20;
+        else if (i < 56) points = 40;
+        else if (i < 60) points = 80;
+        else if (i < 62) points = 160;
+        else points = 320;
+
+        for (int b = 0; b < num_brackets; b++) {
+            if (picks[b][i] == results[i]) {
+                base[b] += points;
+            }
+        }
+    }
+
+    return base;
+}
+
 int total_points(vector<string*> &sim, vector<string*> &bracket) {
     int total = 0;
     for (int i = 0; i < 63; i++) {
@@ -367,27 +392,18 @@ void team_based_what_is_needed_helper(unordered_map<string*, vector<double>> map
     }
 }
 
-void team_based_what_is_needed(vector<vector<string*>> &winning_scenarios, vector<string*> my_bracket, vector<int> sim_games, vector<string*> &teams, vector<string*> &results, int win_total) {
-    vector<vector<string*>> possible_teams = possible_teams_per_game(sim_games, teams, results);
+void team_based_what_is_needed(vector<unordered_map<string*, long long>> &game_team_counts, vector<vector<string*>> &possible_teams, vector<string*> my_bracket, vector<int> sim_games, vector<string*> &teams, vector<string*> &results, long long win_total) {
     vector<string*> it = it_teams(teams, results);
     unordered_map<string*, vector<double>> importance_map = team_importance_map(it);
-    int total_sim_games = sim_games.size();
-    for (int i = 0; i < total_sim_games; i++) {
-        int number_of_possible_teams = possible_teams[i].size();
-        int game_number = sim_games[i];
-        for (int j = 0; j < number_of_possible_teams; j++) {
-            int team_importance = 0;
-            string* team = possible_teams[i][j];
-            int round_int = what_round_int(game_number);
-            for (int k = 0; k < win_total; k++) {
-                if (team == winning_scenarios[k][game_number]) {
-                    team_importance++;
-                }
-            }
-        double percentage = 100.0 * team_importance / win_total;
-        importance_map[team][round_int] = percentage;
+
+    for (int i = 0; i < sim_games.size(); i++) {
+        int round_int = what_round_int(sim_games[i]);
+        for (string* team : possible_teams[i]) {
+            double percentage = 100.0 * game_team_counts[i][team] / win_total;
+            importance_map[team][round_int] = percentage;
         }
     }
+
     team_based_what_is_needed_helper(importance_map);
 }
 
@@ -532,23 +548,17 @@ void round_based_what_is_needed_helper(vector<unordered_map<string*, double>> ve
     }
 }
 
-void round_based_what_is_needed(vector<vector<string*>> &winning_scenarios, vector<string*> my_bracket, vector<int> sim_games, vector<string*> &teams, vector<string*> &results, int win_total) {
-    vector<vector<string*>> possible_teams = possible_teams_per_game(sim_games, teams, results);
+void round_based_what_is_needed(vector<unordered_map<string*, long long>> &game_team_counts, vector<vector<string*>> &possible_teams, vector<string*> my_bracket, vector<int> sim_games, vector<string*> &teams, vector<string*> &results, long long win_total) {
     vector<string*> it = it_teams(teams, results);
     vector<unordered_map<string*, double>> importance_vector = round_importance_vector(it, possible_teams);
+
     for (int i = 0; i < sim_games.size(); i++) {
-        int game_number = sim_games[i];
         for (string* team : possible_teams[i]) {
-            int team_importance = 0;
-            for (int j = 0; j < win_total; j++) {
-                if (team == winning_scenarios[j][game_number]) {
-                    team_importance++;
-                }
-            }
-            double percentage = 100.0 * team_importance / win_total;
+            double percentage = 100.0 * game_team_counts[i][team] / win_total;
             importance_vector[i][team] = percentage;
         }
     }
+
     round_based_what_is_needed_helper(importance_vector, sim_games);
 }
 
@@ -644,142 +654,203 @@ void game_based_what_is_needed_helper(vector<unordered_map<string*, double>> vec
     }
 }
 
-void game_based_what_is_needed(vector<vector<string*>> &winning_scenarios, vector<string*> my_bracket, vector<int> sim_games, vector<string*> &teams, vector<string*> &results, int win_total) {
-    vector<vector<string*>> possible_teams = possible_teams_per_game(sim_games, teams, results);
+void game_based_what_is_needed(vector<unordered_map<string*, long long>> &game_team_counts, vector<vector<string*>> &possible_teams, vector<string*> my_bracket, vector<int> sim_games, vector<string*> &teams, vector<string*> &results, long long win_total) {
     vector<string*> it = it_teams(teams, results);
     vector<unordered_map<string*, double>> importance_vector = game_importance_vector(it, possible_teams);
+
     for (int i = 0; i < sim_games.size(); i++) {
-        int game_number = sim_games[i];
         for (string* team : possible_teams[i]) {
-            int team_importance = 0;
-            for (int j = 0; j < win_total; j++) {
-                if (team == winning_scenarios[j][game_number]) {
-                    team_importance++;
-                }
-            }
-            double percentage = 100.0 * team_importance / win_total;
+            double percentage = 100.0 * game_team_counts[i][team] / win_total;
             importance_vector[i][team] = percentage;
         }
     }
+
     game_based_what_is_needed_helper(importance_vector, sim_games);
 }
 
-void percentage_i_can_win(vector<vector<string*>> &all_sims, vector<vector<string*>> &picks, vector<int> sim_games, vector<string*> &teams, vector<string*> &results, string demand) {
-    int total_scenarios = 1 << sim_games.size();
-    vector<vector<string*>> winning_scenarios;
-    int win_total = 0;
-    vector<string*> it = it_teams(teams, results);
-    for (int i = 0; i < total_scenarios; i++) {
-        // if (i_have_highest_score(all_sims[i], picks)) {
-        //     win_total++;
-        //     winning_scenarios.push_back(all_sims[i]);
-        // }
-    }
-    double percentage = 100.0 * win_total / total_scenarios;
-    if (win_total == 0) {
-        cout << "You can't win." << endl;
-    } else if (percentage == 100.0) {
-        cout << "YOU HAVE CLINCHED VICTORY!" << endl;
-    } else {
-        cout << "You can win in " << percentage << "% of scenarios (" << win_total << " of " << total_scenarios << ")." << endl;
-        if (demand == "team") {
-            team_based_what_is_needed(winning_scenarios, picks[0], sim_games, teams, results, win_total);
-        } else if (demand == "round") {
-            round_based_what_is_needed(winning_scenarios, picks[0], sim_games, teams, results, win_total);
-        } else if (demand == "game") {
-            game_based_what_is_needed(winning_scenarios, picks[0], sim_games, teams, results, win_total);
-        }
-    }
-}
+// void percentage_i_can_win(vector<vector<string*>> &all_sims, vector<vector<string*>> &picks, vector<int> sim_games, vector<string*> &teams, vector<string*> &results, string demand) {
+//     int total_scenarios = 1 << sim_games.size();
+//     vector<vector<string*>> winning_scenarios;
+//     int win_total = 0;
+//     vector<string*> it = it_teams(teams, results);
+//     for (int i = 0; i < total_scenarios; i++) {
+//         // if (i_have_highest_score(all_sims[i], picks)) {
+//         //     win_total++;
+//         //     winning_scenarios.push_back(all_sims[i]);
+//         // }
+//     }
+//     double percentage = 100.0 * win_total / total_scenarios;
+//     if (win_total == 0) {
+//         cout << "You can't win." << endl;
+//     } else if (percentage == 100.0) {
+//         cout << "YOU HAVE CLINCHED VICTORY!" << endl;
+//     } else {
+//         cout << "You can win in " << percentage << "% of scenarios (" << win_total << " of " << total_scenarios << ")." << endl;
+//         if (demand == "team") {
+//             team_based_what_is_needed(game_team_counts, possible_teams, picks[0], sim_games, teams, results, win_total);
+//         } else if (demand == "round") {
+//             round_based_what_is_needed(game_team_counts, possible_teams, picks[0], sim_games, teams, results, win_total);
+//         } else if (demand == "game") {
+//             game_based_what_is_needed(game_team_counts, possible_teams, picks[0], sim_games, teams, results, win_total);
+//         }
+//     }
+// }
 
-void percentage_i_can_win_faster(vector<vector<string*>> &winning_scenarios, vector<vector<string*>> &picks, vector<int> sim_games, vector<string*> &teams, vector<string*> &results, string demand) {
-    int total_scenarios = 1 << sim_games.size();
-    int win_total = winning_scenarios.size();
-    double percentage = 100.0 * win_total / total_scenarios;
+void percentage_i_can_win_faster(long long win_total, vector<unordered_map<string*, long long>> &game_team_counts, vector<vector<string*>> &possible_teams, vector<vector<string*>> &picks, vector<int> sim_games, vector<string*> &teams, vector<string*> &results, string demand) {
+    long long total_scenarios = 1LL << sim_games.size();
+    double percentage = 100.0 * static_cast<double>(win_total) / static_cast<double>(total_scenarios);
+
     if (win_total == 0) {
         cout << "\rYou can't win." << endl;
     } else if (percentage == 100.0) {
         cout << "\rYOU HAVE CLINCHED VICTORY!" << endl;
     } else {
-        cout << "\rYou can win in " << fixed << setprecision(5) << percentage << "% of scenarios (" << win_total << " of " << total_scenarios << ")." << endl << endl;
+        cout << "\rYou can win in " << fixed << setprecision(5) << percentage
+             << "% of scenarios (" << win_total << " of " << total_scenarios << ")." << endl << endl;
+
         if (demand == "team") {
-            team_based_what_is_needed(winning_scenarios, picks[0], sim_games, teams, results, win_total);
+            team_based_what_is_needed(game_team_counts, possible_teams, picks[0], sim_games, teams, results, win_total);
         } else if (demand == "round") {
-            round_based_what_is_needed(winning_scenarios, picks[0], sim_games, teams, results, win_total);
+            round_based_what_is_needed(game_team_counts, possible_teams, picks[0], sim_games, teams, results, win_total);
         } else if (demand == "game") {
-            game_based_what_is_needed(winning_scenarios, picks[0], sim_games, teams, results, win_total);
+            game_based_what_is_needed(game_team_counts, possible_teams, picks[0], sim_games, teams, results, win_total);
         }
     }
 }
 
-void simulate_scenarios(vector<string*> &teams, vector<string*> &results, vector<vector<string*>> &picks, vector<int> sim_games, string demand) {
-    vector<string*> sim = results;
-    vector<vector<string*>> all_sims;
-    int total_scenarios = 1 << sim_games.size();
-    for (int i = 0; i < total_scenarios; i++) {
-        for (size_t j = 0; j < sim_games.size(); j++) {
-            int game_number = sim_games[j];
-            if (game_number < 32) {
-                if (i & (1 << j)) {
-                    sim[game_number] = teams[game_number*2];
-                } else {
-                    sim[game_number] = teams[game_number*2+1];
-                }
-            } else {
-                if (i & (1 << j)) {
-                    sim[game_number] = sim[(game_number-32)*2];
-                } else {
-                    sim[game_number] = sim[(game_number-32)*2+1];
-                }
-            }
-        }
-        all_sims.push_back(sim);
+// void simulate_scenarios(vector<string*> &teams, vector<string*> &results, vector<vector<string*>> &picks, vector<int> sim_games, string demand) {
+//     vector<string*> sim = results;
+//     vector<vector<string*>> all_sims;
+//     int total_scenarios = 1 << sim_games.size();
+//     for (int i = 0; i < total_scenarios; i++) {
+//         for (size_t j = 0; j < sim_games.size(); j++) {
+//             int game_number = sim_games[j];
+//             if (game_number < 32) {
+//                 if (i & (1 << j)) {
+//                     sim[game_number] = teams[game_number*2];
+//                 } else {
+//                     sim[game_number] = teams[game_number*2+1];
+//                 }
+//             } else {
+//                 if (i & (1 << j)) {
+//                     sim[game_number] = sim[(game_number-32)*2];
+//                 } else {
+//                     sim[game_number] = sim[(game_number-32)*2+1];
+//                 }
+//             }
+//         }
+//         all_sims.push_back(sim);
+//     }
+//     percentage_i_can_win(all_sims, picks, sim_games, teams, results, demand);
+// }
+
+void print_progress(long long current, long long total) {
+    const int width = 50;
+
+    double percent = (total == 0) ? 100.0 : 100.0 * (double)current / (double)total;
+    percent = min(100.0, max(0.0, percent));
+
+    stringstream ss;
+    ss << fixed << setprecision(1) << percent << "%";
+    string percent_text = ss.str();
+
+    string bar(width, ' ');
+
+    int text_start = (width - percent_text.size()) / 2;
+
+    for (int i = 0; i < percent_text.size(); i++) {
+        bar[text_start + i] = percent_text[i];
     }
-    percentage_i_can_win(all_sims, picks, sim_games, teams, results, demand);
+
+    int filled = (percent / 100.0) * width;
+
+    for (int i = 0; i < filled; i++) {
+        if (i < text_start || i >= text_start + percent_text.size()) {
+            bar[i] = '=';
+        }
+    }
+
+    cout << "\r[" << bar << "]";
+    cout.flush();
 }
-
-#include <iostream>
-#include <vector>
-#include <omp.h>
-
-using namespace std;
 
 void simulate_scenarios_faster(vector<string*> &teams, vector<string*> &results, vector<vector<string*>> &picks, vector<int> sim_games, string demand) {
     cout << "Running simulations..." << endl;
-    vector<vector<string*>> winning_scenarios;
+    long long win_total = 0;
+    vector<vector<string*>> possible_teams = possible_teams_per_game(sim_games, teams, results);
+    vector<unordered_map<string*, long long>> game_team_counts(sim_games.size());
+
+    for (int i = 0; i < sim_games.size(); i++) {
+        for (string* team : possible_teams[i]) {
+            game_team_counts[i][team] = 0;
+        }
+    }
     long long total_scenarios = 1LL << sim_games.size();
-    vector<string*> it = it_teams(teams, results);
-    // cout << 0 << "%";
+    vector<int> base_scores = base_points(picks, results);
+
+    vector<int> game_points(63);
+    for (int i = 0; i < 63; i++) {
+        if (i < 32) game_points[i] = 10;
+        else if (i < 48) game_points[i] = 20;
+        else if (i < 56) game_points[i] = 40;
+        else if (i < 60) game_points[i] = 80;
+        else if (i < 62) game_points[i] = 160;
+        else game_points[i] = 320;
+    }
+
+    long long step = max(1LL, total_scenarios / 1000);
+
     #pragma omp parallel
     {
-        vector<vector<string*>> local_winning_scenarios;
+        long long local_win_total = 0;
+        vector<unordered_map<string*, long long>> local_game_team_counts(sim_games.size());
+
+        for (int i = 0; i < sim_games.size(); i++) {
+            for (string* team : possible_teams[i]) {
+                local_game_team_counts[i][team] = 0;
+            }
+        }
         vector<string*> sim(results);
         #pragma omp for schedule(dynamic)
-        for (int i = 0; i < total_scenarios; i++) {
+        for (long long i = 0; i < total_scenarios; i++) {
+            vector<int> updated_scores = base_scores;
             for (size_t j = 0; j < sim_games.size(); j++) {
                 int game_number = sim_games[j];
                 if (game_number < 32) {
-                    sim[game_number] = (i & (1 << j)) ? teams[game_number * 2] : teams[game_number * 2 + 1];
+                    sim[game_number] = (i & (1LL << j)) ? teams[game_number * 2] : teams[game_number * 2 + 1];
                 } else {
-                    sim[game_number] = (i & (1 << j)) ? sim[(game_number - 32) * 2] : sim[(game_number - 32) * 2 + 1];
+                    sim[game_number] = (i & (1LL << j)) ? sim[(game_number - 32) * 2] : sim[(game_number - 32) * 2 + 1];
+                }
+                for (size_t k = 0; k < picks.size(); k++) {
+                    if (picks[k][game_number] == sim[game_number]) {
+                        updated_scores[k] += game_points[game_number];
+                    }
                 }
             }
-            if (i_have_highest_score(sim, picks)) {
-                local_winning_scenarios.push_back(sim);
+            int best_score = *max_element(updated_scores.begin(), updated_scores.end());
+            if (updated_scores[0] == best_score) {
+                local_win_total++;
+                for (int j = 0; j < sim_games.size(); j++) {
+                    local_game_team_counts[j][sim[sim_games[j]]]++;
+                }
             }
-            if (sim_games.size() >= 20) {
-                if (i % (total_scenarios / 1000) == 0) {
-                    double percentage = (static_cast<double>(i) / total_scenarios) * 100.0;
-                    cout << "\r" << fixed << setprecision(1) << percentage << "%";
+            if (sim_games.size() >= 23) {
+                if (i % step == 0) {
+                    print_progress(i, total_scenarios);
                 }
             }
         }
         #pragma omp critical
         {
-            winning_scenarios.insert(winning_scenarios.end(), local_winning_scenarios.begin(), local_winning_scenarios.end());
+            win_total += local_win_total;
+            for (int i = 0; i < sim_games.size(); i++) {
+                for (const auto& [team, count] : local_game_team_counts[i]) {
+                    game_team_counts[i][team] += count;
+                }
+            }
         }
     }
-    percentage_i_can_win_faster(winning_scenarios, picks, sim_games, teams, results, demand);
+    percentage_i_can_win_faster(win_total, game_team_counts, possible_teams, picks, sim_games, teams, results, demand);
 }
 
 void simulate_scenarios_recursive_helper(vector<string*> &teams, vector<string*> &results, vector<vector<string*>> &picks, vector<int> sim_games, vector<string*> &sim, vector<string*> it, vector<vector<string*>> &winning_scenarios, int current_game = 0) {
@@ -834,13 +905,13 @@ void simulate_scenarios_recursive_helper(vector<string*> &teams, vector<string*>
     return;
 }
 
-void simulate_scenarios_recursive(vector<string*> &teams, vector<string*> &results, vector<vector<string*>> &picks, vector<int> sim_games, string demand) {
-    vector<string*> it = it_teams(teams, results);
-    vector<string*> sim;
-    vector<vector<string*>> winning_scenarios;
-    simulate_scenarios_recursive_helper(teams, results, picks, sim_games, sim, it, winning_scenarios);
-    percentage_i_can_win_faster(winning_scenarios, picks, sim_games, teams, results, demand);
-}
+// void simulate_scenarios_recursive(vector<string*> &teams, vector<string*> &results, vector<vector<string*>> &picks, vector<int> sim_games, string demand) {
+//     vector<string*> it = it_teams(teams, results);
+//     vector<string*> sim;
+//     vector<vector<string*>> winning_scenarios;
+//     simulate_scenarios_recursive_helper(teams, results, picks, sim_games, sim, it, winning_scenarios);
+//     percentage_i_can_win_faster(winning_scenarios, picks, sim_games, teams, results, demand);
+// }
 
 int main(int argc, char *argv[]) {
     if (argc < 2) {
@@ -851,7 +922,7 @@ int main(int argc, char *argv[]) {
         vector<string*> teams = allocate_memory_for_teams("Teams.csv");
         string undefined = "Undefined";
         vector<string*> results = create_results("Results.csv", teams, undefined);
-        vector<vector<string*>> picks = create_picks("Picks_sax.csv", teams);
+        vector<vector<string*>> picks = create_picks("Picks_s.csv", teams);
         vector<int> sim_games = games_to_simulate(results);
         simulate_scenarios_faster(teams, results, picks, sim_games, argv[1]);
         for (auto& team : teams) {
